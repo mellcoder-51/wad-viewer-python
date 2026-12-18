@@ -1,4 +1,3 @@
-"""python doom.py [путь_к.wad]  — только стандартная библиотека."""
 import os, sys, json, traceback, struct, math, base64, webbrowser
 from functools import lru_cache
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -28,7 +27,9 @@ def records(b, fmt): return list(struct.iter_unpack(fmt, b[:len(b) // struct.cal
 for need in ("PLAYPAL", "PNAMES", "TEXTURE1", "S_START", "S_END"):
     if need not in INDEX:
         sys.exit("В WAD нет блока %s: нужен полный IWAD (DOOM.WAD, Freedoom)" % need)
-MAPS = [LUMPS[i][0] for i in range(len(LUMPS) - 1) if LUMPS[i + 1][0] == "THINGS"]
+
+MAPS = {LUMPS[i][0]: i for i in range(len(LUMPS) - 1) if LUMPS[i + 1][0] == "THINGS"}
+MAP_NAMES = list(MAPS.keys())
 PAL = [lump("PLAYPAL")[i * 3:i * 3 + 3] + b"\xff" for i in range(256)]
 PNAMES = [name(r[0]) for r in records(lump("PNAMES")[4:], "<8s")]
 
@@ -54,6 +55,8 @@ THINGS = dict((int(k), v) for k, v in (p.split(":") for p in (
     "2049:SBOX 8:BPAK 5:BKEY 6:YKEY 13:RKEY 40:BSKU 39:YSKU 38:RSKU 35:CBRA 44:TBLU 45:TGRN 46:TRED "
     "48:ELEC 2022:PINV 2023:PSTR 2024:PINS 2025:SUIT 2026:PMAP 2045:PVIS").split()))
 
+FULLBRIGHT = {2035, 2028, 35, 44, 45, 46, 48, 2013, 2022, 2023, 2024, 2045}
+
 def blit(canvas, W, H, b, ox, oy):
     w = struct.unpack_from("<h", b)[0]
     for x, o in enumerate(struct.unpack_from("<%di" % w, b, 8)):
@@ -75,7 +78,7 @@ def wall(n):
     w, h, patches = TEXTURES[n]
     px = bytearray(w * h * 4)
     for ox, oy, p in patches:
-        if PNAMES[p] in INDEX:
+        if 0 <= p < len(PNAMES) and PNAMES[p] in INDEX:
             blit(px, w, h, lump(PNAMES[p]), ox, oy)
     return pack(w, h, px)
 
@@ -91,7 +94,9 @@ def sprite(i):
     return pack(w, h, px), left, top
 
 def clip(poly, x, y, dx, dy, sign):
-    eps = 0.1 * math.hypot(dx, dy)
+    if len(poly) < 3:
+        return []
+    eps = 1e-4 * math.hypot(dx, dy)
     dist = [sign * ((px - x) * dy - (py - y) * dx) + eps for px, py in poly]
     out = []
     for i, a in enumerate(poly):
@@ -106,7 +111,7 @@ def clip(poly, x, y, dx, dy, sign):
 
 @lru_cache(maxsize=4)
 def level(m):
-    base = INDEX[m]
+    base = MAPS[m]
     part = lambda k, fmt: records(data(base + k), fmt)
     things = part(1, "<5h")
     lines = part(2, "<7H")
@@ -119,7 +124,7 @@ def level(m):
     tex = {}
 
     def use(prefix, n, fn):
-        if n in (TEXTURES if prefix == "T:" else INDEX):
+        if n != "-" and n in (TEXTURES if prefix == "T:" else INDEX):
             tex[prefix + n] = fn(n)
         return n
 
@@ -167,7 +172,7 @@ def level(m):
             img, left, top = sprite(i)
             key = "S:" + LUMPS[i][0]
             tex[key] = img
-            objects.append([x, y, key, left, top, sector_at(x, y)])
+            objects.append([x, y, key, left, top, sector_at(x, y), 1 if kind in FULLBRIGHT else 0])
 
     return json.dumps(dict(tex=tex, sec=secs, lines=walls, subs=subs, nodes=bsp,
                            things=objects, start=start)).encode()
@@ -191,7 +196,7 @@ gl.attachShader(pr,shader(gl.VERTEX_SHADER,`#version 300 es
 layout(location=0) in vec3 p;layout(location=1) in vec2 t;layout(location=2) in float l;
 uniform vec3 eye;uniform vec2 dir;uniform float asp;out vec2 v;out float s;
 void main(){vec3 d=p-eye;float f=dot(d.xy,dir),r=d.x*dir.y-d.y*dir.x;v=t;
-s=l*clamp(1.25-f/2500.,.3,1.);gl_Position=vec4(r*1.4/asp,d.z*1.4,f*1.0002-8.,f);}`));
+s=l*clamp(1.25-f/2500.,.3,1.);gl_Position=vec4(r*1.4/asp,d.z*1.4,f*1.0001-2.,f);}`));
 gl.attachShader(pr,shader(gl.FRAGMENT_SHADER,`#version 300 es
 precision highp float;uniform sampler2D x;in vec2 v;in float s;out vec4 o;
 void main(){vec4 k=texture(x,v);if(k.a<.5)discard;o=vec4(k.rgb*s,1);}`));
@@ -209,21 +214,23 @@ function bind(a){gl.bindBuffer(gl.ARRAY_BUFFER,a);
  for(const [i,n,o] of [[0,3,0],[1,2,12],[2,1,20]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,24,o)}}
 
 function build(){const B={};
- for(const [si,poly] of D.subs){const [f,cl,ff,cf,light]=D.sec[si];
+ for(const [si,poly] of D.subs){if(poly.length<3)continue;const [f,cl,ff,cf,light]=D.sec[si];
   for(const [z,n] of [[f,ff],[cl,cf]]){const key='F:'+n;if(n==='F_SKY1'||!T[key])continue;
    for(let i=1;i<poly.length-1;i++)for(const [x,y] of [poly[0],poly[i],poly[i+1]])put(B,key,x,y,z,x/64,-y/64,light/255)}}
  for(const [x1,y1,x2,y2,flags,,front,back] of D.lines){
   const len=Math.hypot(x2-x1,y2-y1),shade=y1===y2?-16:x1===x2?16:0;
-  for(const [s,o,a,b] of [[front,back,[x1,y1],[x2,y2]],[back,front,[x2,y2],[x1,y1]]]){
+  const nx=(y2-y1)/(len||1)*.05,ny=-(x2-x1)/(len||1)*.05;
+  for(const [s,o,a,b,off] of [[front,back,[x1,y1],[x2,y2],1],[back,front,[x2,y2],[x1,y1],-1]]){
    if(!s)continue;
    const [xo,yo,up,low,mid,si]=s,[f,cl,,cf,light]=D.sec[si],l=(light+shade)/255,th=n=>T['T:'+n]?.h||0;
-   const q=(n,z0,z1,top)=>quad(B,'T:'+n,a,b,z0,z1,xo,len,top+yo,l);
+   const q=(n,z0,z1,top,pa=a,pb=b)=>quad(B,'T:'+n,pa,pb,z0,z1,xo,len,top+yo,l);
    if(!o){q(mid,f,cl,flags&16?f+th(mid):cl);continue}
    const [of,oc,,ocf]=D.sec[o[5]];
    if(of>f)q(low,f,Math.min(of,cl),flags&16?cl:of);
    if(oc<cl&&!(cf==='F_SKY1'&&ocf==='F_SKY1'))q(up,Math.max(oc,f),cl,flags&8?cl:oc+th(up));
    const bot=Math.max(f,of),tp=Math.min(cl,oc),top=(flags&16?bot+th(mid):tp)+yo;
-   quad(B,'T:'+mid,a,b,Math.max(bot,top-th(mid)),Math.min(tp,top),xo,len,top,l)}}
+   const ma=[a[0]+nx*off,a[1]+ny*off],mb=[b[0]+nx*off,b[1]+ny*off];
+   q(mid,Math.max(bot,top-th(mid)),Math.min(tp,top),top-yo,ma,mb)}}
  for(const w of walls)gl.deleteBuffer(w.buf);
  walls=Object.entries(B).map(([key,v])=>{const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);return{key,buf,n:v.length/6}})}
@@ -243,10 +250,12 @@ function openDoor(){
  for(const L of D.lines){if(!DOORS.includes(L[5])||!L[7])continue;
   const [cx,cy]=closest(L),dx=cx-P.x,dy=cy-P.y;
   if(Math.hypot(dx,dy)>72||dx*Math.cos(P.a)+dy*Math.sin(P.a)<=0)continue;
-  const door=L[7][5],near=[];
+  const door=L[7][5],sec=D.sec[door],near=[];
   for(const M of D.lines){if(!M[7])continue;const a=M[6][5],b=M[7][5];
    if(a===door&&b!==door)near.push(D.sec[b][1]);if(b===door&&a!==door)near.push(D.sec[a][1])}
-  if(near.length)moving.set(door,Math.min(...near)-4)}}
+  if(!near.length)continue;
+  const openH=Math.max(sec[0],Math.min(...near)-4);
+  moving.set(door,sec[1]>sec[0]+4?sec[0]:openH)}}
 
 let loadId=0;
 async function load(m){D=null;const id=++loadId;$('#fps').textContent='Загрузка…';
@@ -269,14 +278,18 @@ function frame(now){requestAnimationFrame(frame);const dt=Math.min((now-last)/10
  P.a+=((K.ArrowLeft?1:0)-(K.ArrowRight?1:0))*2.6*dt;
  const sp=(K.ShiftLeft||K.ShiftRight?480:280)*dt/(Math.hypot(fw,st)||1),cs=Math.cos(P.a),sn=Math.sin(P.a);
  if(fw||st)move((cs*fw+sn*st)*sp,(sn*fw-cs*st)*sp);
- if(moving.size){for(const [s,to] of moving){D.sec[s][1]=Math.min(to,D.sec[s][1]+140*dt);if(D.sec[s][1]>=to)moving.delete(s)}build()}
+ if(moving.size){
+  for(const [s,to] of moving){const cur=D.sec[s][1],step=140*dt;
+   D.sec[s][1]=cur<to?Math.min(to,cur+step):Math.max(to,cur-step);
+   if(D.sec[s][1]===to)moving.delete(s)}
+  build()}
  P.z+=(sectorAt(P.x,P.y)[0]+41-P.z)*Math.min(1,dt*14);
  const w=innerWidth,h=innerHeight;if(c.width!==w||c.height!==h){c.width=w;c.height=h;gl.viewport(0,0,w,h)}
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.uniform3f(uEye,P.x,P.y,P.z);gl.uniform2f(uDir,Math.cos(P.a),Math.sin(P.a));gl.uniform1f(uAsp,w/h);
  for(const b of walls){gl.bindTexture(gl.TEXTURE_2D,T[b.key].tex);bind(b.buf);gl.drawArrays(gl.TRIANGLES,0,b.n)}
  const B={},rx=Math.sin(P.a),ry=-Math.cos(P.a);
- for(const [x,y,key,left,top,si] of D.things){const t=T[key],s=D.sec[si],z=s[0]+top,l=s[4]/255;
+ for(const [x,y,key,left,top,si,fb] of D.things){const t=T[key],s=D.sec[si],z=s[0]+top,l=fb?1:s[4]/255;
   const a=[x-rx*left,y-ry*left],b=[a[0]+rx*t.w,a[1]+ry*t.w];
   for(const q of [[a,z-t.h,0,1],[b,z-t.h,1,1],[b,z,1,0],[a,z-t.h,0,1],[b,z,1,0],[a,z,0,0]])put(B,key,q[0][0],q[0][1],q[1],q[2],q[3],l)}
  for(const [key,v] of Object.entries(B)){gl.bindTexture(gl.TEXTURE_2D,T[key].tex);bind(dyn);
@@ -298,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/":
-            body, kind = HTML.replace("__MAPS__", json.dumps(MAPS)).encode(), "text/html; charset=utf-8"
+            body, kind = HTML.replace("__MAPS__", json.dumps(MAP_NAMES)).encode(), "text/html; charset=utf-8"
         elif url.path == "/data" and parse_qs(url.query).get("m", [""])[0] in MAPS:
             try:
                 body, kind = level(parse_qs(url.query)["m"][0]), "application/json"
