@@ -1,4 +1,10 @@
-# WAD Level Viewer на Python + WebGL
+# WAD Level Viewer на Python
+
+![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white)
+![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
+![WAD](https://img.shields.io/badge/WAD-нужен%20свой%20файл-orange)
 
 Просмотрщик уровней из WAD-файлов. Python разбирает WAD и запускает локальный сервер, а браузер рисует уровень на WebGL2. Можно ходить по уровню, открывать двери и смотреть счётчик FPS.
 
