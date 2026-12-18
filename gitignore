@@ -1,0 +1,30 @@
+# Игровые данные (защищены авторским правом, не публиковать)
+*.wad
+*.WAD
+*.pk3
+*.PK3
+
+# Ошибки и логи
+error.log
+*.log
+*.err
+tracebacks/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Редакторы и ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
